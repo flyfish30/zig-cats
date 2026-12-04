@@ -149,7 +149,7 @@ pub fn runDo(ctx_p: anytype) DoRetType(GetPointerChild(@TypeOf(ctx_p))) {
     const MonadImpl = MonadImplType(DoCtx);
     // the first do step function
     const start_fn_info = @typeInfo(@TypeOf(@field(DoCtx, "startDo")));
-    if (start_fn_info.@"fn".params.len != 1) {
+    if (start_fn_info.@"fn".param_types.len != 1) {
         @compileError("The first do step function must be only one parameters!");
     }
 
@@ -167,18 +167,19 @@ pub fn runDo(ctx_p: anytype) DoRetType(GetPointerChild(@TypeOf(ctx_p))) {
     const T = MonadImpl.BaseType(_MT);
 
     comptime var MR = MT;
-    comptime var i = info.@"struct".decls.len;
+    const decl_names = info.@"struct".decl_names;
+    comptime var i = decl_names.len;
     comptime var isLastDoFn = true;
     // A composed continuation of do step functions for bind start_m
     comptime var k: ?*const fn (*const MonadImpl, T) MR = null;
     inline while (i > 0) : (i -= 1) {
-        const decl = info.@"struct".decls[i - 1];
-        if (comptime std.mem.startsWith(u8, decl.name, "do")) {
-            const fn_info = @typeInfo(@TypeOf(@field(DoCtx, decl.name)));
-            if (fn_info.@"fn".params.len != 2) {
+        const decl_name = decl_names[i - 1];
+        if (comptime std.mem.startsWith(u8, decl_name, "do")) {
+            const fn_info = @typeInfo(@TypeOf(@field(DoCtx, decl_name)));
+            if (fn_info.@"fn".param_types.len != 2) {
                 @compileError("The do step function must be only two parameters!");
             }
-            const A = fn_info.@"fn".params[1].type.?;
+            const A = fn_info.@"fn".param_types[1].?;
             const MB = fn_info.@"fn".return_type.?;
             if (isLastDoFn) {
                 MR = MB;
@@ -189,7 +190,7 @@ pub fn runDo(ctx_p: anytype) DoRetType(GetPointerChild(@TypeOf(ctx_p))) {
             _ = has_err_b;
             const B = MonadImpl.BaseType(_MB);
             const curr_k: ?*const fn (*const MonadImpl, B) MR = @ptrCast(k);
-            k = comptime @ptrCast(mkDoContFn(DoCtx, A, MB, decl.name, curr_k));
+            k = comptime @ptrCast(mkDoContFn(DoCtx, A, MB, decl_name, curr_k));
         }
     }
 
@@ -216,11 +217,12 @@ fn DoRetType(comptime DoCtx: type) type {
         @compileError("The ctx for runDo must be a struct!");
     }
 
-    comptime var i = info.@"struct".decls.len;
+    const decl_names = info.@"struct".decl_names;
+    comptime var i = decl_names.len;
     const MR = inline while (i > 0) : (i -= 1) {
-        const decl = info.@"struct".decls[i - 1];
-        if (comptime std.mem.startsWith(u8, decl.name, "do")) {
-            const fn_info = @typeInfo(@TypeOf(@field(DoCtx, decl.name)));
+        const decl_name = decl_names[i - 1];
+        if (comptime std.mem.startsWith(u8, decl_name, "do")) {
+            const fn_info = @typeInfo(@TypeOf(@field(DoCtx, decl_name)));
             break fn_info.@"fn".return_type.?;
         }
     } else blk: {

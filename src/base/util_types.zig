@@ -747,7 +747,7 @@ fn SumOrProductNumb(comptime Numb: type, comptime numbop: NumbOp) type {
         else => @compileError("SumNumb/ProductNumb is not accept non-number type: " ++ @typeName(Numb)),
     }
 
-    return extern struct {
+    return struct {
         /// The numb should be a number or a function pointer `*const fn (Numb) Numb`.
         numb: Numb,
 

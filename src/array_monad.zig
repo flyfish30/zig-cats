@@ -259,8 +259,8 @@ pub fn ArrayMonadImpl(comptime len: usize) type {
                 MapLamRetType(@TypeOf(fn_or_lam));
 
             const ValA = if (comptime isMapRef(K)) std.meta.Child(A) else A;
-            if (@bitSizeOf(ValA) != @bitSizeOf(B)) {
-                @compileError("The bitsize of translated value is not equal origin value, failed to map it");
+            if (@sizeOf(ValA) != @sizeOf(B)) {
+                @compileError("The size of translated value is not equal origin value, failed to map it");
             }
 
             // const arr = if (comptime isMapRef(K)) fa.* else fa;
@@ -300,7 +300,8 @@ pub fn ArrayMonadImpl(comptime len: usize) type {
 
         pub fn pure(self: *const Self, a: anytype) F(@TypeOf(a)) {
             _ = self;
-            return [1]@TypeOf(a){a} ** len;
+            const result: F(@TypeOf(a)) = @splat(a);
+            return result;
         }
 
         pub fn fapply(
@@ -703,7 +704,7 @@ test "runDo Array" {
         // the do context struct must has startDo function
         pub fn startDo(impl: *ArrayFImpl) ArrayFImpl.MbType(i32) {
             const ctx: *Ctx = @alignCast(@fieldParentPtr("monad_impl", impl));
-            const array = [_]i32{ 17, ctx.param1 } ** 2;
+            const array = [_]i32{ 17, ctx.param1, 17, ctx.param1 };
             return array;
         }
 
@@ -755,7 +756,7 @@ test "comptime runDo Array" {
         // the do context struct must has startDo function
         pub fn startDo(impl: *ArrayFImpl) ArrayFImpl.MbType(i32) {
             const ctx: *Ctx = @alignCast(@fieldParentPtr("monad_impl", impl));
-            const array = [_]i32{ 17, ctx.param1 } ** 2;
+            const array = [_]i32{ 17, ctx.param1, 17, ctx.param1 };
             return array;
         }
 

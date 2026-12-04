@@ -51,14 +51,14 @@ pub fn TypeWithConstraits(comptime T: type, constraits: anytype) type {
         @compileError("expected tuple or struct argument for constraits, found " ++ @typeName(Constraits));
     }
 
-    const fields_info = constraits_info.@"struct".fields;
-    if (constraits_info.@"struct".is_tuple) {
-        inline for (0..fields_info.len) |i| {
+    const struct_info = constraits_info.@"struct";
+    if (struct_info.is_tuple) {
+        inline for (0..struct_info.field_types.len) |i| {
             _ = ConstraitType(constraits[i]);
         }
     } else {
-        inline for (fields_info) |field| {
-            _ = ConstraitType(@field(constraits, field.name));
+        inline for (struct_info.field_names) |name| {
+            _ = ConstraitType(@field(constraits, name));
         }
     }
 
@@ -82,13 +82,13 @@ pub fn GetPointerChild(comptime P: type) type {
 pub fn MapFnInType(comptime MapFn: type) type {
     const _MapFn = if (@typeInfo(MapFn) == .pointer) std.meta.Child(MapFn) else MapFn;
     const info = @typeInfo(_MapFn);
-    const len = info.@"fn".params.len;
+    const len = info.@"fn".param_types.len;
 
     if (len != 1) {
         @compileError("The map function must has only one parameter!");
     }
 
-    return info.@"fn".params[0].type.?;
+    return info.@"fn".param_types[0].?;
 }
 
 pub fn MapFnRetType(comptime MapFn: type) type {
@@ -109,16 +109,16 @@ pub fn MapLamInType(comptime MapLam: type) type {
     }
 
     const mapFnInfo = @typeInfo(@TypeOf(_MapLam.call));
-    const len = mapFnInfo.@"fn".params.len;
+    const len = mapFnInfo.@"fn".param_types.len;
 
     if (len != 2) {
         @compileError("The call function of map lambda must have only two parameters!");
     }
-    if (mapFnInfo.@"fn".params[0].type.? != *_MapLam and mapFnInfo.@"fn".params[0].type.? != *const _MapLam) {
+    if (mapFnInfo.@"fn".param_types[0].? != *_MapLam and mapFnInfo.@"fn".param_types[0].? != *const _MapLam) {
         @compileError("The first parameter of call function must be a pointer of MapLam!");
     }
 
-    return mapFnInfo.@"fn".params[1].type.?;
+    return mapFnInfo.@"fn".param_types[1].?;
 }
 
 pub fn MapLamRetType(comptime MapLam: type) type {
@@ -657,10 +657,18 @@ pub fn LamWrapper(comptime cfg: anytype, comptime Lam: type) type {
     };
 }
 
+pub fn memBitCast(comptime Dst: type, src: anytype) Dst {
+    const Src = @TypeOf(src);
+    comptime assert(@sizeOf(Src) == @sizeOf(Dst));
+    var dst: Dst = undefined;
+    @memcpy(std.mem.asBytes(&dst), std.mem.asBytes(&src));
+    return dst;
+}
+
 pub fn anyLamFromLam(comptime cfg: anytype, lam: anytype) !AnyLamType {
     const Lam = @TypeOf(lam);
     const lam_wrap = try LamWrapper(cfg, Lam).init(lam);
-    return @bitCast(lam_wrap);
+    return memBitCast(AnyLamType, lam_wrap);
 }
 
 fn FnOrLamInType(comptime FnOrLam: type) type {
@@ -685,19 +693,19 @@ fn manyTupleAllTypes(comptime ManyTuple: type) []const type {
         @compileError("Expect ManyTuple be a tuple, found '" ++ @typeName(ManyTuple) ++ "'");
     }
 
-    const fields = tuple_info.@"struct".fields;
-    if (fields.len == 0) {
+    const field_types = tuple_info.@"struct".field_types;
+    if (field_types.len == 0) {
         @compileError("The ManyTuple(" ++ @typeName(ManyTuple) ++ ") is a empty tuple!");
     }
-    var types: [fields.len]type = undefined;
-    types[0] = fields[0].type;
-    if (fields.len == 1) {
+    var types: [field_types.len]type = undefined;
+    types[0] = field_types[0];
+    if (field_types.len == 1) {
         return types[0..];
     }
 
     // check that all types match each other
-    for (fields[1..], 1..) |field, i| {
-        types[i] = field.type;
+    for (field_types[1..], 1..) |field_type, i| {
+        types[i] = field_type;
         const PrevRetType = FnOrLamRetType(types[i - 1]);
         const InType = FnOrLamInType(types[i]);
         comptime assert(PrevRetType == InType);
@@ -722,13 +730,14 @@ pub fn comptimeCompose(many_tuple: anytype) ComposedFnType(many_tuple) {
     const ManyTuple = @TypeOf(many_tuple);
     const tuple_info = @typeInfo(ManyTuple);
 
-    const fields = tuple_info.@"struct".fields;
+    const field_names = tuple_info.@"struct".field_names;
+    const field_types = tuple_info.@"struct".field_types;
     return struct {
-        const A = FnOrLamInType(fields[0].type);
-        const B = FnOrLamRetType(fields[fields.len - 1].type);
-        fn callSubFns(comptime i: usize, in: A) FnOrLamRetType(fields[i].type) {
-            const fn_or_lam = @field(many_tuple, fields[i].name);
-            switch (@typeInfo(fields[i].type)) {
+        const A = FnOrLamInType(field_types[0]);
+        const B = FnOrLamRetType(field_types[field_types.len - 1]);
+        fn callSubFns(comptime i: usize, in: A) FnOrLamRetType(field_types[i]) {
+            const fn_or_lam = @field(many_tuple, field_names[i]);
+            switch (@typeInfo(field_types[i])) {
                 .@"fn" => {
                     if (i == 0) {
                         return @call(.auto, fn_or_lam, .{in});
@@ -744,12 +753,12 @@ pub fn comptimeCompose(many_tuple: anytype) ComposedFnType(many_tuple) {
                         return @call(.auto, Lam.call, .{ &fn_or_lam, callSubFns(i - 1, in) });
                     }
                 },
-                else => @compileError("comptimeCompose can not support type: " ++ @typeName(fields[i].type)),
+                else => @compileError("comptimeCompose can not support type: " ++ @typeName(field_types[i])),
             }
         }
 
         fn composedFn(a: A) B {
-            return callSubFns(fields.len - 1, a);
+            return callSubFns(field_types.len - 1, a);
         }
     }.composedFn;
 }
@@ -817,7 +826,7 @@ fn ComposedManyFn(
 
         pub fn call(self: *const Self, a: TS[0]) TS[N - 1] {
             assert(N_FNS == self.fns_array.items.len);
-            var results: std.meta.Tuple(TS[0..]) = undefined;
+            var results: @Tuple(&TS) = undefined;
             results[0] = a;
             comptime var i = 0;
             inline while (i < N - 1) : (i += 1) {
@@ -1051,10 +1060,10 @@ fn ComposedManyLam(
         const B = MapLamRetType(LAMS[N - 1]);
 
         fn initSliceWithTuple(lams: []AnyLamType, lams_tuple: anytype) void {
-            const fields = std.meta.fields(@TypeOf(lams_tuple));
+            const tuple_types = @typeInfo(@TypeOf(lams_tuple)).@"struct".field_types;
             assert(lams_tuple.len == N);
-            inline for (fields, 0..) |field, i| {
-                comptime assert(LAMS[i] == field.type);
+            inline for (tuple_types, 0..) |field_type, i| {
+                comptime assert(LAMS[i] == field_type);
                 lams[i] = anyLamFromLam(cfg, lams_tuple[i]);
             }
         }
@@ -1063,7 +1072,7 @@ fn ComposedManyLam(
             assert(N <= lams.len);
             var i: usize = 0;
             while (i < N) : (i += 1) {
-                const map_lam: LamWrapper(cfg, LAMS[i]) = @bitCast(lams[i]);
+                const map_lam: LamWrapper(cfg, LAMS[i]) = memBitCast(LamWrapper(cfg, LAMS[i]), lams[i]);
                 deinitOrUnref(map_lam);
             }
             return lams[N..];
@@ -1087,11 +1096,12 @@ fn ComposedManyLam(
         fn callSlice(lam_and_a: struct { []AnyLamType, A }) struct { []AnyLamType, B } {
             const lams, const a = lam_and_a;
             assert(N <= lams.len);
-            var results: std.meta.Tuple(ValTypes[0..]) = undefined;
+            const val_types = ValTypes();
+            var results: @Tuple(&val_types) = undefined;
             results[0] = a;
             comptime var i = 0;
             inline while (i < N) : (i += 1) {
-                const map_lam: LAMS[i] = @bitCast(lams[i]);
+                const map_lam: LAMS[i] = memBitCast(LAMS[i], lams[i]);
                 results[i + 1] = map_lam.call(results[i]);
             }
             return .{ lams[N..], results[N] };
@@ -1241,7 +1251,7 @@ fn div3FromF64(x: f64) u32 {
 }
 
 fn rainbowColorFromU32(a: u32) RainbowColor {
-    return @enumFromInt(@mod(a, 7));
+    return @fromBackingInt(@intCast(@mod(a, 7)));
 }
 
 test ComposableFn {
@@ -1354,10 +1364,10 @@ pub fn castInplaceValue(comptime T: type, val: anytype) T {
             if (info.@"struct".layout == .auto) {
                 @compileError("Can't inplace cast struct with auto layout");
             }
-            return @bitCast(val);
+            return memBitCast(T, val);
         },
         else => {
-            return @bitCast(val);
+            return memBitCast(T, val);
         },
     }
 }

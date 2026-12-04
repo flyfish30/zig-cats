@@ -57,7 +57,7 @@ const DEFAULT_LEN: usize = 8;
 
 // The OpLam is a natural transformation between Id a annd F a.
 pub const FOpEnumInt = u16;
-pub const AnyOpLamCtxType = std.meta.Int(.unsigned, @bitSizeOf(usize)); // u64 or u32
+pub const AnyOpLamCtxType = @Int(.unsigned, @bitSizeOf(usize)); // u64 or u32
 
 // The AnyOpLam is a dummy type for specify OpLam
 const AnyOpLam = extern struct {
@@ -131,7 +131,7 @@ pub fn FreeM(comptime in_cfg: anytype, comptime F: TCtor) TCtor {
                 ///                     | PutF s a
                 free_fop: struct { *anyopaque, FOpInfo },
                 //^ The type of x_to_freem in tuple is *XToFreeFALam, instead of *anyopaque to avoid
-                //^ type dependency loop when use @typeInfo(self) in zig 0.16.0
+                //^ type dependency loop when use @typeInfo(self)
 
                 /// Tuple of (pure FreeMonad(F, A), reversed f list), every f is just a
                 /// build information of operator in F.
@@ -236,7 +236,7 @@ pub fn FreeM(comptime in_cfg: anytype, comptime F: TCtor) TCtor {
 
                     const fx_op_ctors = GetOpCtors(F, Self);
                     const ctor_e = std.meta.activeTag(fpure);
-                    const op_e = @intFromEnum(ctor_e);
+                    const op_e = @backingInt(ctor_e);
                     const op_ctor_info = fx_op_ctors[op_e];
                     return try op_ctor_info.fpureToFreem(Self, fpure);
                 }
@@ -538,8 +538,8 @@ fn GetCtorDefs(comptime F: TCtor, comptime A: type) type {
 fn OpCtorsType(comptime F: TCtor, comptime A: type) type {
     const OpCtorDefs = GetCtorDefs(F, A);
     const CtorEnum = std.meta.DeclEnum(OpCtorDefs);
-    const enum_fields = std.meta.fields(CtorEnum);
-    return [enum_fields.len]OpCtorInfo(A, CtorEnum, OpCtorDefs);
+    const enum_len = @typeInfo(CtorEnum).@"enum".field_names.len;
+    return [enum_len]OpCtorInfo(A, CtorEnum, OpCtorDefs);
 }
 
 fn OpCtorInfo(
@@ -547,7 +547,7 @@ fn OpCtorInfo(
     comptime OpCtorE: type,
     comptime OpDefs: type,
 ) type {
-    const first_op_e = @as(OpCtorE, @enumFromInt(0));
+    const first_op_e = @as(OpCtorE, @fromBackingInt(@intCast(0)));
     const FirstOpLam = @field(OpDefs, @tagName(first_op_e));
     const first_fn_info = @typeInfo(@TypeOf(FirstOpLam.call));
     const OpCtorRetType = first_fn_info.@"fn".return_type.?;
@@ -575,16 +575,12 @@ fn OpCtorInfo(
                     const OpLam = @field(OpDefs, @tagName(e));
                     const Args = std.meta.ArgsTuple(@TypeOf(OpLam.call));
                     var args: Args = undefined;
-                    const args_fields = std.meta.fields(Args);
-                    assert(args_fields.len - 1 == self.params_len);
+                    const args_len = @typeInfo(Args).@"struct".field_types.len;
+                    assert(args_len - 1 == self.params_len);
                     // first parameter is lambda self
-                    if (@typeInfo(OpLam).@"struct".layout == .auto) {
-                        args[0] = &toSpecificOpLam(OpLam, op_lam);
-                    } else {
-                        args[0] = @constCast(&@as(OpLam, @bitCast(op_lam)));
-                    }
+                    args[0] = @constCast(&toSpecificOpLam(OpLam, op_lam));
                     comptime var i = 1;
-                    inline while (i < @typeInfo(Args).@"struct".fields.len) : (i += 1) {
+                    inline while (i < args_len) : (i += 1) {
                         args[i] = as[i - 1];
                     }
                     return @call(.auto, OpLam.call, args);
@@ -597,10 +593,7 @@ fn OpCtorInfo(
                 inline else => |e| {
                     // std.debug.print("deinit OpCtor enum: {any}\n", .{e});
                     const OpLam = @field(OpDefs, @tagName(e));
-                    const spec_op_lam = if (@typeInfo(OpLam).@"struct".layout == .auto)
-                        &toSpecificOpLam(OpLam, op_lam)
-                    else
-                        @constCast(&@as(OpLam, @bitCast(op_lam)));
+                    const spec_op_lam = @constCast(&toSpecificOpLam(OpLam, op_lam));
                     return spec_op_lam.deinit();
                 },
             }
@@ -611,18 +604,11 @@ fn OpCtorInfo(
                 inline else => |e| {
                     // std.debug.print("clone OpCtor enum: {any}\n", .{e});
                     const OpLam = @field(OpDefs, @tagName(e));
-                    const spec_op_lam = if (@typeInfo(OpLam).@"struct".layout == .auto)
-                        &toSpecificOpLam(OpLam, op_lam)
-                    else
-                        @constCast(&@as(OpLam, @bitCast(op_lam)));
+                    const spec_op_lam = @constCast(&toSpecificOpLam(OpLam, op_lam));
 
                     if (@hasDecl(OpLam, "clone")) {
                         const new_op_lam = try spec_op_lam.clone();
-                        if (@typeInfo(OpLam).@"struct".layout == .auto) {
-                            return toAnyOpLam(new_op_lam);
-                        } else {
-                            return @as(AnyOpLam, @bitCast(new_op_lam));
-                        }
+                        return toAnyOpLam(new_op_lam);
                     }
                     return null;
                 },
@@ -651,15 +637,14 @@ pub fn GetOpCtors(
 ) OpCtorsType(F, A) {
     const OpCtorDefs = GetCtorDefs(F, A);
     const CtorEnum = std.meta.DeclEnum(OpCtorDefs);
-    const enum_fields = std.meta.fields(CtorEnum);
+    const ctor_names = @typeInfo(CtorEnum).@"enum".field_names;
 
-    var op_ctors: [enum_fields.len]OpCtorInfo(A, CtorEnum, OpCtorDefs) = undefined;
-    inline for (enum_fields, 0..) |field, i| {
-        const name = field.name;
+    var op_ctors: [ctor_names.len]OpCtorInfo(A, CtorEnum, OpCtorDefs) = undefined;
+    inline for (ctor_names, 0..) |name, i| {
         const OpLam = @field(OpCtorDefs, name);
         const fn_info = @typeInfo(@TypeOf(OpLam.call));
-        const params_len = fn_info.@"fn".params.len;
-        const ctor_e = @as(CtorEnum, @enumFromInt(i));
+        const params_len = fn_info.@"fn".param_types.len;
+        const ctor_e = @as(CtorEnum, @fromBackingInt(@intCast(i)));
         op_ctors[i].ctor_e = ctor_e;
         // The call function of OpLam has a self parameter, all real parameters are not
         // include it.
@@ -686,7 +671,7 @@ fn MaybeCtorDefs(comptime A: type) type {
             pub fn fpureToFreem(FreeMType: type, fpure: Maybe(A)) error{}!FreeMType {
                 _ = fpure;
                 const ops_array = [_]FOpInfo{
-                    .{ .op_e = Nothing, .op_lam = @bitCast(try build()) },
+                    .{ .op_e = Nothing, .op_lam = toAnyOpLam(try build()) },
                 };
                 return FreeMType.freeM(base.defaultVal(A), &ops_array);
             }
@@ -711,7 +696,7 @@ fn MaybeCtorDefs(comptime A: type) type {
 
             pub fn fpureToFreem(FreeMType: type, fpure: Maybe(A)) error{}!FreeMType {
                 const ops_array = [_]FOpInfo{
-                    .{ .op_e = Just, .op_lam = @bitCast(try build()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(try build()) },
                 };
                 const a = fpure.?;
                 return FreeMType.freeM(a, &ops_array);
@@ -749,24 +734,24 @@ test "FreeMonad(F, A) constructor functions and iter" {
     try testing.expectEqual(42, pure_freem.pure_m);
 
     const MaybeCtorEnum = std.meta.DeclEnum(MaybeCtorDefs(u32));
-    const Nothing: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Nothing);
+    const Nothing: FOpEnumInt = @backingInt(MaybeCtorEnum.Nothing);
     const buildNothing = MaybeCtorDefs(u32).Nothing.build;
-    const Just: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Just);
+    const Just: FOpEnumInt = @backingInt(MaybeCtorEnum.Just);
     const buildJust = MaybeCtorDefs(u32).Just.build;
 
     const just_fns = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildNothing()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildNothing()) },
     };
     var free_maybe = try FreeMonad(cfg, Maybe, u32).freeM(42, @constCast(just_fns));
     try testing.expectEqual(42, try free_maybe.iter(maybe_functor, maybeToA(u32)));
 
-    free_maybe = try free_maybe.appendFOp(.{ .op_e = Just, .op_lam = @bitCast(buildJust()) });
+    free_maybe = try free_maybe.appendFOp(.{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) });
     try testing.expectEqual(42, try free_maybe.iter(maybe_functor, maybeToA(u32)));
 
     const just_fns3 = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-        .{ .op_e = Nothing, .op_lam = @bitCast(buildNothing()) },
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+        .{ .op_e = Nothing, .op_lam = toAnyOpLam(buildNothing()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
     free_maybe = try free_maybe.appendFOps(@constCast(just_fns3));
     defer free_maybe.deinit();
@@ -824,12 +809,12 @@ test "FreeMonad(F, A) constructor functions and foldFree" {
     _ = &a;
 
     const MaybeCtorEnum = std.meta.DeclEnum(MaybeCtorDefs(u32));
-    const Nothing: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Nothing);
+    const Nothing: FOpEnumInt = @backingInt(MaybeCtorEnum.Nothing);
     const buildNothing = MaybeCtorDefs(u32).Nothing.build;
-    const Just: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Just);
+    const Just: FOpEnumInt = @backingInt(MaybeCtorEnum.Just);
     const buildJust = MaybeCtorDefs(u32).Just.build;
     const just_fns = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
     var free_maybe = try FreeMonad(cfg, Maybe, u32).freeM(42, @constCast(just_fns));
     defer free_maybe.deinit();
@@ -842,7 +827,7 @@ test "FreeMonad(F, A) constructor functions and foldFree" {
     try testing.expectEqual(42, show_writer.a);
     try testing.expectEqualSlices(u8, "Just ", show_writer.w.items);
 
-    free_maybe = try free_maybe.appendFOp(.{ .op_e = Just, .op_lam = @bitCast(buildJust()) });
+    free_maybe = try free_maybe.appendFOp(.{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) });
     const folded1 = try free_maybe.foldFree(nat_maybe_array, maybe_functor, array_monad);
     defer folded1.deinit();
     try testing.expectEqualSlices(u32, &[_]u32{42}, folded1.items);
@@ -852,9 +837,9 @@ test "FreeMonad(F, A) constructor functions and foldFree" {
     try testing.expectEqualSlices(u8, "Just Just ", show1_writer.w.items);
 
     const just_fns3 = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-        .{ .op_e = Nothing, .op_lam = @bitCast(buildNothing()) },
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+        .{ .op_e = Nothing, .op_lam = toAnyOpLam(buildNothing()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
     free_maybe = try free_maybe.appendFOps(@constCast(just_fns3));
     const folded2 = try free_maybe.foldFree(nat_maybe_array, maybe_functor, array_monad);
@@ -868,10 +853,10 @@ test "FreeMonad(F, A) constructor functions and foldFree" {
 
 pub fn liftNothing(comptime cfg: anytype, comptime A: type) !FreeMonad(cfg, Maybe, A) {
     const CtorEnum = std.meta.DeclEnum(MaybeCtorDefs(A));
-    const Nothing: FOpEnumInt = @intFromEnum(CtorEnum.Nothing);
+    const Nothing: FOpEnumInt = @backingInt(CtorEnum.Nothing);
     const buildNothing = MaybeCtorDefs(A).Nothing.build;
     const ops_array = &[_]FOpInfo{
-        .{ .op_e = Nothing, .op_lam = @bitCast(buildNothing()) },
+        .{ .op_e = Nothing, .op_lam = toAnyOpLam(buildNothing()) },
     };
 
     const a = base.defaultVal(A);
@@ -881,10 +866,10 @@ pub fn liftNothing(comptime cfg: anytype, comptime A: type) !FreeMonad(cfg, Mayb
 pub fn liftJust(comptime cfg: anytype, a: anytype) !FreeMonad(cfg, Maybe, @TypeOf(a)) {
     const A = @TypeOf(a);
     const CtorEnum = std.meta.DeclEnum(MaybeCtorDefs(A));
-    const Just: FOpEnumInt = @intFromEnum(CtorEnum.Just);
+    const Just: FOpEnumInt = @backingInt(CtorEnum.Just);
     const buildJust = MaybeCtorDefs(A).Just.build;
     const ops_array = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
 
     return FreeMonad(cfg, Maybe, A).freeM(a, @constCast(ops_array));
@@ -1544,12 +1529,12 @@ test "FreeMonad(F, A) fmap" {
     try testing.expectEqualSlices(u8, "", show_writer.w.items);
 
     const MaybeCtorEnum = std.meta.DeclEnum(MaybeCtorDefs(u32));
-    const Just: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Just);
+    const Just: FOpEnumInt = @backingInt(MaybeCtorEnum.Just);
     const buildJust = MaybeCtorDefs(u32).Just.build;
-    // const Nothing: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Nothing);
+    // const Nothing: FOpEnumInt = @backingInt(MaybeCtorEnum.Nothing);
     const just_fns2 = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
     const free_maybe = try pure_freem.appendFOps(@constCast(just_fns2));
     defer free_maybe.deinit();
@@ -1593,18 +1578,18 @@ test "FreeMonad(F, A) pure and fapply" {
     var a: u32 = 42;
     _ = &a;
     const MaybeCtorEnum = std.meta.DeclEnum(MaybeCtorDefs(u32));
-    const Nothing: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Nothing);
+    const Nothing: FOpEnumInt = @backingInt(MaybeCtorEnum.Nothing);
     const buildNothing = MaybeCtorDefs(u32).Nothing.build;
-    const Just: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Just);
+    const Just: FOpEnumInt = @backingInt(MaybeCtorEnum.Just);
     const buildJust = MaybeCtorDefs(u32).Just.build;
     const just_fns1 = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
 
     const pure_freem = FreeMonad(cfg, Maybe, u32).pureM(@as(u32, 33));
     const purem_fn = try freem_applicative.pure(add_pi_f64);
-    var freem_fn = try purem_fn.appendFOp(.{ .op_e = Just, .op_lam = @bitCast(buildJust()) });
+    var freem_fn = try purem_fn.appendFOp(.{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) });
     defer freem_fn.deinit();
     const applied_purem = try freem_applicative.fapply(freem_fn, pure_freem);
     defer applied_purem.deinit();
@@ -1636,9 +1621,9 @@ test "FreeMonad(F, A) pure and fapply" {
     var freem_lam = try freem_applicative.pure(add_x_f64_lam);
     defer freem_lam.deinit();
     const just_fns2 = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-        .{ .op_e = Nothing, .op_lam = @bitCast(buildNothing()) },
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+        .{ .op_e = Nothing, .op_lam = toAnyOpLam(buildNothing()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
     freem_lam = try freem_lam.appendFOps(@constCast(just_fns2));
     const applied_freem1 = try freem_applicative.fapplyLam(freem_lam, freem_a);
@@ -1671,13 +1656,13 @@ test "FreeMonad(F, A) bind" {
     const nat_maybe_show = NatMaybeToShow.InstanceImpl{ .allocator = allocator };
 
     const MaybeCtorEnum = std.meta.DeclEnum(MaybeCtorDefs(u32));
-    const Nothing: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Nothing);
+    const Nothing: FOpEnumInt = @backingInt(MaybeCtorEnum.Nothing);
     const buildNothing = MaybeCtorDefs(u32).Nothing.build;
-    const Just: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Just);
+    const Just: FOpEnumInt = @backingInt(MaybeCtorEnum.Just);
     const buildJust = MaybeCtorDefs(u32).Just.build;
     const just_fns1 = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
 
     const pure_freem = FreeMonad(cfg, Maybe, u32).pureM(@as(u32, 1));
@@ -1694,16 +1679,16 @@ test "FreeMonad(F, A) bind" {
             const just_array = switch (_a) {
                 0 => &[_]FOpInfo{},
                 1 => &[_]FOpInfo{
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
                 },
                 2 => &[_]FOpInfo{
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
                 },
                 3 => &[_]FOpInfo{
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-                    .{ .op_e = Nothing, .op_lam = @bitCast(buildNothing()) },
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+                    .{ .op_e = Nothing, .op_lam = toAnyOpLam(buildNothing()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
                 },
                 else => @panic("The _a is not greater than 3"),
             };
@@ -1767,13 +1752,13 @@ test "FreeMonad(F, A) join" {
     const nat_maybe_show = NatMaybeToShow.InstanceImpl{ .allocator = allocator };
 
     const MaybeCtorEnum = std.meta.DeclEnum(MaybeCtorDefs(u32));
-    const Nothing: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Nothing);
+    const Nothing: FOpEnumInt = @backingInt(MaybeCtorEnum.Nothing);
     const buildNothing = MaybeCtorDefs(u32).Nothing.build;
-    const Just: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Just);
+    const Just: FOpEnumInt = @backingInt(MaybeCtorEnum.Just);
     const buildJust = MaybeCtorDefs(u32).Just.build;
     const just_fns1 = &[_]FOpInfo{
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-        .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+        .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
     };
 
     const pure_freem = FreeMonad(cfg, Maybe, u32).pureM(@as(u32, 1));
@@ -1794,16 +1779,16 @@ test "FreeMonad(F, A) join" {
             const just_array = switch (_a) {
                 0 => &[_]FOpInfo{},
                 1 => &[_]FOpInfo{
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
                 },
                 2 => &[_]FOpInfo{
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
                 },
                 3 => &[_]FOpInfo{
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-                    .{ .op_e = Nothing, .op_lam = @bitCast(buildNothing()) },
-                    .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+                    .{ .op_e = Nothing, .op_lam = toAnyOpLam(buildNothing()) },
+                    .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
                 },
                 else => @panic("The _a is not greater than 3"),
             };
@@ -2004,13 +1989,13 @@ fn listToA(comptime A: type) *const fn (a: List(A)) A {
 //     try testing.expectEqualSlices(u8, "", show_writer.w.items);
 //
 //     const MaybeCtorEnum = std.meta.DeclEnum(MaybeCtorDefs(u32));
-//     const Just: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Just);
+//     const Just: FOpEnumInt = @backingInt(MaybeCtorEnum.Just);
 //     const buildJust = MaybeCtorDefs(u32).Just.build;
-//     // const Nothing: FOpEnumInt = @intFromEnum(MaybeCtorEnum.Nothing);
+//     // const Nothing: FOpEnumInt = @backingInt(MaybeCtorEnum.Nothing);
 //     const FOpInfo = comptime FreeMonad(cfg, List, u32).FOpInfo;
 //     const just_fns2 = &[_]FOpInfo{
-//         .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
-//         .{ .op_e = Just, .op_lam = @bitCast(buildJust()) },
+//         .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
+//         .{ .op_e = Just, .op_lam = toAnyOpLam(buildJust()) },
 //     };
 //     const free_maybe = try pure_freem.appendFOps(@constCast(just_fns2));
 //     defer free_maybe.deinit();

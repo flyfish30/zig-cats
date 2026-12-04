@@ -24,13 +24,13 @@ zig build test
 
 ## 当前实现约束
 
-- Zig 固定为 `0.16.0`。
-- 必须使用 Zig `0.16.0` 对应的标准库与 build API。
+- Zig 固定为 `0.17.1`。
+- 必须使用 Zig `0.17.1` 对应的标准库与 build API。
 
-## Zig 代码风格（0.16.0）
+## Zig 代码风格（0.17.1）
 
-本仓库 Zig 代码（含 `build.zig`）以 `~/.cursor/skills-cursor/zig-0.16/SKILL.md` 为唯一权威规范。
-Zig标准库的源代码请从Zig安装目录获取：`/opt/homebrew/Cellar/zig/0.16.0/lib/zig/std/`
+本仓库 Zig 代码（含 `build.zig`）以 `~/.cursor/skills-cursor/zig-0-17/SKILL.md` 为唯一权威规范。
+Zig标准库的源代码请从Zig安装目录获取：通过 `zig env` 得到的 `.std_dir`（当前本机为 `/opt/homebrew/Cellar/zig/0.17.1/lib/zig/std/`）。
 
 ### 通用风格
 
@@ -52,7 +52,7 @@ Zig标准库的源代码请从Zig安装目录获取：`/opt/homebrew/Cellar/zig/
 ### 1) 格式化与基础测试
 
 - `zig fmt .`
-- `zig build test
+- `zig build test`
 
 ### 2) 清理产物
 

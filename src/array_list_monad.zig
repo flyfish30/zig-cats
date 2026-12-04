@@ -195,8 +195,8 @@ pub const ArrayListMonadImpl = struct {
         const A = MapLamInType(@TypeOf(map_lam));
         const has_err, const B = comptime isErrorUnionOrVal(MapLamRetType(@TypeOf(map_lam)));
         const ValA = if (comptime isMapRef(K)) std.meta.Child(A) else A;
-        if (@bitSizeOf(ValA) != @bitSizeOf(B)) {
-            @compileError("The bitsize of translated value is not equal origin value, failed to map it");
+        if (@sizeOf(ValA) != @sizeOf(B)) {
+            @compileError("The size of translated value is not equal origin value, failed to map it");
         }
 
         const array = if (@typeInfo(@TypeOf(fa)) == .pointer)
@@ -215,6 +215,7 @@ pub const ArrayListMonadImpl = struct {
         var array_b: ArrayListUnmanaged(B) = .{
             .items = slice_b,
             .capacity = array.capacity,
+            .pointer_stability = array.pointer_stability,
         };
         return array_b.toManaged(self.allocator);
     }
@@ -360,7 +361,7 @@ test "ArrayList Functor fmap" {
 
     var array_f32 = try array_functor.fmap(.InplaceMap, add_pi_f32, array_a);
     defer array_f32.deinit();
-    // In Zig 0.16, clearRetainingCapacity() overwrites items with undefined bytes.
+    // clearRetainingCapacity() overwrites items with undefined bytes.
     // Rebind `array_a` to detach ownership before reusing it in later assertions.
     array_a = ArrayList(u32).init(allocator);
     try testing.expectEqualSlices(f32, &[_]f32{ 13.14, 14.14, 15.14, 16.14 }, array_f32.items);
@@ -467,7 +468,7 @@ test "runDo Arraylist" {
         // the do context struct must has startDo function
         pub fn startDo(impl: *ArrayListMImpl) ArrayListMImpl.MbType(i32) {
             const ctx: *Ctx = @alignCast(@fieldParentPtr("monad_impl", impl));
-            const as = &([_]i32{ 17, ctx.param1 } ** 2);
+            const as = &[_]i32{ 17, ctx.param1, 17, ctx.param1 };
             var array = ArrayList(i32).init(impl.allocator);
             try array.appendSlice(as);
             return array;

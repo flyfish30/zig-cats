@@ -71,7 +71,7 @@ fn maybeSample() void {
 }
 
 fn arraylistSample() !void {
-    var gpa = std.heap.DebugAllocator(.{}){};
+    var gpa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
@@ -154,7 +154,7 @@ fn arraylistSample() !void {
 }
 
 fn foldableSample() !void {
-    var gpa = std.heap.DebugAllocator(.{}){};
+    var gpa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
@@ -311,7 +311,7 @@ fn array3PrettyPrint(arr3: anytype) void {
 }
 
 fn composeSample() !void {
-    var gpa = std.heap.DebugAllocator(.{}){};
+    var gpa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     defer _ = gpa.deinit();
 
     const allocator = gpa.allocator();
@@ -448,7 +448,7 @@ fn composeSample() !void {
 }
 
 fn productSample() !void {
-    var gpa = std.heap.DebugAllocator(.{}){};
+    var gpa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     defer _ = gpa.deinit();
 
     const allocator = gpa.allocator();
@@ -526,7 +526,7 @@ fn productSample() !void {
 }
 
 fn coproductSample() !void {
-    var gpa = std.heap.DebugAllocator(.{}){};
+    var gpa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     defer _ = gpa.deinit();
 
     const allocator = gpa.allocator();

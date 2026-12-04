@@ -42,10 +42,10 @@ pub fn CoproductFG(comptime F: TCtor, comptime G: TCtor) TCtor {
 pub fn getCoproductTypeTuple(comptime U: type) struct { type, type } {
     const info = @typeInfo(U);
     comptime assert(info == .@"union");
-    comptime assert(info.@"union".fields.len == 2);
+    comptime assert(info.@"union".field_types.len == 2);
 
-    const l_type = info.@"union".fields[0].type;
-    const r_type = info.@"union".fields[1].type;
+    const l_type = info.@"union".field_types[0];
+    const r_type = info.@"union".field_types[1];
     return .{ l_type, r_type };
 }
 

@@ -51,6 +51,7 @@ const ApplicativeFxTypes = applicative.ApplicativeFxTypes;
 const MonadFxTypes = monad.MonadFxTypes;
 const runDo = monad.runDo;
 const FOpInfo = freetypes.FOpInfo;
+const toAnyOpLam = freetypes.toAnyOpLam;
 
 const StateParentOp = enum {
     /// increace reference count of other state or object in state_parent
@@ -140,14 +141,14 @@ pub fn StateContext(comptime cfg: anytype) type {
 
             if (!(tuple_info == .@"struct" and
                 tuple_info.@"struct".is_tuple and
-                tuple_info.@"struct".fields.len == 2))
+                tuple_info.@"struct".field_types.len == 2))
             {
                 @compileError("Expect return type of lam is a 2-tuple, found '" ++
                     @typeName(TupleAS) ++ "'");
             }
 
-            const A = tuple_info.@"struct".fields[0].type;
-            comptime assert(S == tuple_info.@"struct".fields[1].type);
+            const A = tuple_info.@"struct".field_types[0];
+            comptime assert(S == tuple_info.@"struct".field_types[1]);
             return State(S, A);
         }
 
@@ -1165,7 +1166,7 @@ test "runDo State(Arraylist(i32), A)" {
     var out = try runDo(&do_ctx);
     defer _ = out.strongUnref();
 
-    const as = &([_]i32{ 17, 42 } ** 2);
+    const as = &[_]i32{ 17, 42, 17, 42 };
     var array = ArrayList(i32).init(allocator);
     try array.appendSlice(as);
     const res_a, const res_s = try out.runState(array);
@@ -1200,11 +1201,11 @@ pub fn StateF(comptime cfg: anytype, comptime S: type) TCtor {
                 fn ValidateOpCtorDefs() type {
                     const op_ctor_defs = StateFCtorDefs(cfg, S, A);
                     const CtorEnum = std.meta.DeclEnum(op_ctor_defs);
-                    const putf_e = @intFromEnum(std.meta.activeTag(Self{ .putf = undefined }));
-                    const getf_e = @intFromEnum(std.meta.activeTag(Self{ .getf = undefined }));
+                    const putf_e = @backingInt(std.meta.activeTag(Self{ .putf = undefined }));
+                    const getf_e = @backingInt(std.meta.activeTag(Self{ .getf = undefined }));
                     // Check if it has same order between PutF and putf
-                    assert(@intFromEnum(CtorEnum.PutF) == putf_e);
-                    assert(@intFromEnum(CtorEnum.GetF) == getf_e);
+                    assert(@backingInt(CtorEnum.PutF) == putf_e);
+                    assert(@backingInt(CtorEnum.GetF) == getf_e);
                     return op_ctor_defs;
                 }
 
@@ -1364,8 +1365,8 @@ fn StateFCtorDefs(comptime cfg: anytype, comptime S: type, comptime A: type) typ
 
         const SelfCtor = @This();
         const CtorEnum = std.meta.DeclEnum(SelfCtor);
-        const PutF_E: FOpEnumInt = @intFromEnum(CtorEnum.PutF);
-        const GetF_E: FOpEnumInt = @intFromEnum(CtorEnum.GetF);
+        const PutF_E: FOpEnumInt = @backingInt(CtorEnum.PutF);
+        const GetF_E: FOpEnumInt = @backingInt(CtorEnum.GetF);
 
         const PutFLam = extern struct {
             lam_ctx: ?*S = null,
@@ -1379,7 +1380,7 @@ fn StateFCtorDefs(comptime cfg: anytype, comptime S: type, comptime A: type) typ
 
             pub fn fpureToFreem(FreeMType: type, fpure: StateFA(cfg, S, A)) EffectVal(Error, FreeMType) {
                 const ops_array = [_]FOpInfo{
-                    .{ .op_e = PutF_E, .op_lam = @bitCast(try build(fpure.putf[0])) },
+                    .{ .op_e = PutF_E, .op_lam = toAnyOpLam(try build(fpure.putf[0])) },
                 };
                 const a = fpure.putf[1].pure_m;
                 return FreeMType.freeM(a, @constCast(&ops_array));
@@ -1475,10 +1476,10 @@ pub fn liftPutF(
     const F = comptime StateF(cfg, S);
 
     const StateFCtorEnum = std.meta.DeclEnum(StateFCtorDefs(cfg, S, A));
-    const PutF: FOpEnumInt = @intFromEnum(StateFCtorEnum.PutF);
+    const PutF: FOpEnumInt = @backingInt(StateFCtorEnum.PutF);
     const buildPutF = StateFCtorDefs(cfg, S, A).PutF.build;
     const put_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(s)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(s)) },
     };
     return FreeMonad(cfg, F, u32).freeM(a, @constCast(put_ops));
 }
@@ -1547,7 +1548,7 @@ pub fn liftGetF(
     const F = comptime StateF(cfg, S);
     const ExistType = freetypes.GetExistentialType(F);
     const StateFCtorEnum = std.meta.DeclEnum(StateFCtorDefs(cfg, S, _A));
-    const GetF: FOpEnumInt = @intFromEnum(StateFCtorEnum.GetF);
+    const GetF: FOpEnumInt = @backingInt(StateFCtorEnum.GetF);
     const buildGetF = StateFCtorDefs(cfg, S, ExistType).GetF.build;
 
     const comp_action_lam = try base.ComposableLam(cfg, S, A).create(action_lam);
@@ -1726,14 +1727,14 @@ test "FreeMonad(StateF, A) foldFree and iter" {
 
     const ExistType = freetypes.GetExistentialType(F);
     const StateFCtorEnum = std.meta.DeclEnum(StateFCtorDefs(cfg, StateS, u32));
-    const PutF: FOpEnumInt = @intFromEnum(StateFCtorEnum.PutF);
+    const PutF: FOpEnumInt = @backingInt(StateFCtorEnum.PutF);
     const buildPutF = StateFCtorDefs(cfg, StateS, u32).PutF.build;
-    const GetF: FOpEnumInt = @intFromEnum(StateFCtorEnum.GetF);
+    const GetF: FOpEnumInt = @backingInt(StateFCtorEnum.GetF);
     // The function operator build a FreeMonad(F, ExistType)
     const buildGetF = StateFCtorDefs(cfg, StateS, ExistType).GetF.build;
     const put_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(23)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(23)) },
     };
 
     var free_state = try FreeMonad(cfg, F, u32).freeM(42, @constCast(put_ops));
@@ -1760,7 +1761,7 @@ test "FreeMonad(StateF, A) foldFree and iter" {
         const Error = FreeMonad(cfg, F, u32).Error;
         fn xToFreeState(x: ExistType) EffectVal(Error, FreeMonad(cfg, F, u32)) {
             const x_state_ops = &[_]FOpInfo{
-                .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37 + x)) },
+                .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37 + x)) },
             };
             const a = @as(u32, @intCast(x)) * 2;
             return FreeMonad(cfg, F, u32).freeM(a, @constCast(x_state_ops));
@@ -1786,7 +1787,7 @@ test "FreeMonad(StateF, A) foldFree and iter" {
     try testing.expectEqual(20, try free_state1.iter(statef_functor, statefToA(cfg, ExistType, u32)));
 
     const state1_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(89)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(89)) },
     };
     free_state1 = try free_state1.appendFOp(state1_ops[0]);
     const state2 = try free_state1.foldFree(nat_statef_state, statef_functor, state_monad);
@@ -1833,14 +1834,14 @@ test "FreeMonad(StateF, A) fmap and fmapLam" {
 
     const ExistType = freetypes.GetExistentialType(F);
     const StateFCtorEnum = std.meta.DeclEnum(StateFCtorDefs(cfg, StateS, u32));
-    const PutF: FOpEnumInt = @intFromEnum(StateFCtorEnum.PutF);
+    const PutF: FOpEnumInt = @backingInt(StateFCtorEnum.PutF);
     const buildPutF = StateFCtorDefs(cfg, StateS, u32).PutF.build;
-    const GetF: FOpEnumInt = @intFromEnum(StateFCtorEnum.GetF);
+    const GetF: FOpEnumInt = @backingInt(StateFCtorEnum.GetF);
     // The function operator build a FreeMonad(F, ExistType)
     const buildGetF = StateFCtorDefs(cfg, StateS, ExistType).GetF.build;
     const put_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(23)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(23)) },
     };
 
     const get_fn = struct {
@@ -1854,7 +1855,7 @@ test "FreeMonad(StateF, A) fmap and fmapLam" {
         const Error = FreeMonad(cfg, F, u32).Error;
         fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, u32)) {
             const x_state_ops = &[_]FOpInfo{
-                .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37 + x)) },
+                .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37 + x)) },
             };
             const a = @as(u32, @intCast(x)) * 2;
             return FreeMonad(cfg, F, u32).freeM(a, @constCast(x_state_ops));
@@ -1945,24 +1946,24 @@ test "FreeMonad(StateF, A) fapply and fapplyLam" {
 
     const ExistType = freetypes.GetExistentialType(F);
     const StateFCtorEnum = std.meta.DeclEnum(StateFCtorDefs(cfg, StateS, u32));
-    const PutF: FOpEnumInt = @intFromEnum(StateFCtorEnum.PutF);
+    const PutF: FOpEnumInt = @backingInt(StateFCtorEnum.PutF);
     const buildPutF = StateFCtorDefs(cfg, StateS, u32).PutF.build;
-    const GetF: FOpEnumInt = @intFromEnum(StateFCtorEnum.GetF);
+    const GetF: FOpEnumInt = @backingInt(StateFCtorEnum.GetF);
     // The function operator build a FreeMonad(F, ExistType)
     const buildGetF = StateFCtorDefs(cfg, StateS, ExistType).GetF.build;
 
     // test all variants of FreeMonad StateF A with pure value
     const put_a_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(25)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(19)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(25)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(19)) },
     };
     const put_af_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(17)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(35)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(17)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(35)) },
     };
     const put_flam_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(17)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(35)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(17)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(35)) },
     };
 
     const pure_free_a = try freem_monad.pure(@as(u32, 42));
@@ -2017,7 +2018,7 @@ test "FreeMonad(StateF, A) fapply and fapplyLam" {
         const Error = FreeMonad(cfg, F, u32).Error;
         fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, u32)) {
             const x_state_ops = &[_]FOpInfo{
-                .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37 + x)) },
+                .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37 + x)) },
             };
             const a = @as(u32, @intCast(x)) * 2;
             return FreeMonad(cfg, F, u32).freeM(a, @constCast(x_state_ops));
@@ -2066,8 +2067,8 @@ test "FreeMonad(StateF, A) fapply and fapplyLam" {
     try testing.expectEqualSlices(u8, "PutF 35, PutF 17, GetF, PutF 47, ", show_writer11.w.items);
 
     const put_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(23)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(23)) },
     };
 
     free_state = try free_state.appendFOps(put_ops);
@@ -2108,7 +2109,7 @@ test "FreeMonad(StateF, A) fapply and fapplyLam" {
         const Error = FreeMonad(cfg, F, FnType1).Error;
         fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, FnType1)) {
             const x_state_ops = &[_]FOpInfo{
-                .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(19 + x)) },
+                .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(19 + x)) },
             };
             const res_fn = struct {
                 fn f(a: u32) f64 {
@@ -2148,7 +2149,7 @@ test "FreeMonad(StateF, A) fapply and fapplyLam" {
         const Error = FreeMonad(cfg, F, LamType1).Error;
         fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, LamType1)) {
             const x_state_ops = &[_]FOpInfo{
-                .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(19 + x)) },
+                .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(19 + x)) },
             };
             const res_lam = LamType1{ ._x = 6.18 };
             return FreeMonad(cfg, F, LamType1).freeM(res_lam, @constCast(x_state_ops));
@@ -2174,8 +2175,8 @@ test "FreeMonad(StateF, A) fapply and fapplyLam" {
     try testing.expectEqualSlices(u8, "GetF, PutF 29, PutF 23, PutF 37, GetF, PutF 47, ", show_writer33.w.items);
 
     const put_af1_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(33)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(21)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(33)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(21)) },
     };
     free_state_af1 = try free_state_af1.appendFOps(put_af1_ops);
     const freem_applied4 = try freem_monad.fapply(free_state_af1, free_state);
@@ -2251,20 +2252,20 @@ test "FreeMonad(StateF, A) bind and join" {
 
     const ExistType = freetypes.GetExistentialType(F);
     const StateFCtorEnum = std.meta.DeclEnum(StateFCtorDefs(cfg, StateS, u32));
-    const PutF: FOpEnumInt = @intFromEnum(StateFCtorEnum.PutF);
+    const PutF: FOpEnumInt = @backingInt(StateFCtorEnum.PutF);
     const buildPutF = StateFCtorDefs(cfg, StateS, u32).PutF.build;
-    const GetF: FOpEnumInt = @intFromEnum(StateFCtorEnum.GetF);
+    const GetF: FOpEnumInt = @backingInt(StateFCtorEnum.GetF);
     // The function operator build a FreeMonad(F, ExistType)
     const buildGetF = StateFCtorDefs(cfg, StateS, ExistType).GetF.build;
 
     // test all variants of FreeMonad StateF A with pure value
     const put_a_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(25)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(19)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(25)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(19)) },
     };
     const put_b_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(17)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(35)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(17)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(35)) },
     };
 
     const pure_freem = try freem_monad.pure(@as(u32, 42));
@@ -2279,8 +2280,8 @@ test "FreeMonad(StateF, A) bind and join" {
             const ops_array = switch (_a) {
                 0 => &[_]FOpInfo{},
                 1 => &[_]FOpInfo{
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37)) },
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(23)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(23)) },
                 },
                 else => @panic("The _a is not greater than 1"),
             };
@@ -2300,8 +2301,8 @@ test "FreeMonad(StateF, A) bind and join" {
             const ops_array = switch (_a) {
                 0 => &[_]FOpInfo{},
                 1 => &[_]FOpInfo{
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37)) },
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(23)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(23)) },
                 },
                 else => @panic("The _a is not greater than 1"),
             };
@@ -2384,7 +2385,7 @@ test "FreeMonad(StateF, A) bind and join" {
         const Error = FreeMonad(cfg, F, u32).Error;
         fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, u32)) {
             const x_state_ops = &[_]FOpInfo{
-                .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37 + x)) },
+                .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37 + x)) },
             };
             // std.debug.print("x_to_free_state_even, x={d}\n", .{x});
             const a = @as(u32, @intCast(x)) * 2;
@@ -2396,7 +2397,7 @@ test "FreeMonad(StateF, A) bind and join" {
         const Error = FreeMonad(cfg, F, u32).Error;
         fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, u32)) {
             const x_state_ops = &[_]FOpInfo{
-                .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(37 + x)) },
+                .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(37 + x)) },
             };
             // std.debug.print("x_to_free_state_odd, x={d}\n", .{x});
             const a = @as(u32, @intCast(x)) * 3;
@@ -2418,8 +2419,8 @@ test "FreeMonad(StateF, A) bind and join" {
             const ops_array = switch (is_even) {
                 true => &[_]FOpInfo{},
                 false => &[_]FOpInfo{
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(41)) },
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(23)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(41)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(23)) },
                 },
             };
 
@@ -2427,7 +2428,7 @@ test "FreeMonad(StateF, A) bind and join" {
                 const Error = FreeMonad(cfg, F, f64).Error;
                 fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, f64)) {
                     const x_state_ops = &[_]FOpInfo{
-                        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(19 + x)) },
+                        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(19 + x)) },
                     };
                     // std.debug.print("k_x_to_freem, x={d}\n", .{x});
                     const k_a = @as(f64, @floatFromInt(x)) + 6.18;
@@ -2456,8 +2457,8 @@ test "FreeMonad(StateF, A) bind and join" {
             const ops_array = switch (is_even) {
                 true => &[_]FOpInfo{},
                 false => &[_]FOpInfo{
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(41)) },
-                    .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(23)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(41)) },
+                    .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(23)) },
                 },
             };
 
@@ -2465,7 +2466,7 @@ test "FreeMonad(StateF, A) bind and join" {
                 const Error = FreeMonad(cfg, F, f64).Error;
                 fn xToFreeState(x: u64) EffectVal(Error, FreeMonad(cfg, F, f64)) {
                     const x_state_ops = &[_]FOpInfo{
-                        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(19 + x)) },
+                        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(19 + x)) },
                     };
                     const k_a = @as(f64, @floatFromInt(x)) + 6.18;
                     return FreeMonad(cfg, F, f64).freeM(k_a, @constCast(x_state_ops));
@@ -2525,8 +2526,8 @@ test "FreeMonad(StateF, A) bind and join" {
     try testing.expectEqualSlices(u8, "GetF, PutF 44, GetF, PutF 48, ", show_writer11.w.items);
 
     const put_mma_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(17)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(35)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(17)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(35)) },
     };
 
     free_state = try free_state.appendFOps(put_mma_ops);
@@ -2621,8 +2622,8 @@ test "FreeMonad(StateF, A) bind and join" {
     );
 
     const put_mma2_ops = &[_]FOpInfo{
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(17)) },
-        .{ .op_e = PutF, .op_lam = @bitCast(try buildPutF(35)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(17)) },
+        .{ .op_e = PutF, .op_lam = toAnyOpLam(try buildPutF(35)) },
     };
 
     free_state_odd = try free_state_odd.appendFOps(put_mma2_ops);

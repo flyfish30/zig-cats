@@ -35,6 +35,7 @@ const MonadFxTypes = zcats.MonadFxTypes;
 const runDo = zcats.runDo;
 const FOpInfo = zcats.FOpInfo;
 const FOpEnumInt = zcats.FOpEnumInt;
+const toAnyOpLam = zcats.toAnyOpLam;
 
 const ArrayListMonoidImpl = zcats.ArrayListMonoidImpl;
 const FreeMonad = zcats.FreeMonad;
@@ -44,7 +45,7 @@ pub fn freeMonadSmaple() !void {
     try runStackCalcSample();
 }
 
-const Int = std.meta.Int(.signed, @bitSizeOf(usize));
+const Int = @Int(.signed, @bitSizeOf(usize));
 
 // The Kont is a continuation type
 fn StackCalcF(comptime Kont: type) type {
@@ -68,17 +69,17 @@ fn StackCalcF(comptime Kont: type) type {
         fn ValidateOpCtorDefs() type {
             const op_ctor_defs = StackCalcFCtorDefs(cfg, Kont);
             const CtorEnum = std.meta.DeclEnum(op_ctor_defs);
-            const push_e = @intFromEnum(std.meta.activeTag(Self{ .push = undefined }));
-            const pop_e = @intFromEnum(std.meta.activeTag(Self{ .pop = undefined }));
-            const top_e = @intFromEnum(std.meta.activeTag(Self{ .top = undefined }));
-            const add_e = @intFromEnum(std.meta.activeTag(Self{ .add = undefined }));
-            const mul_e = @intFromEnum(std.meta.activeTag(Self{ .mul = undefined }));
+            const push_e = @backingInt(std.meta.activeTag(Self{ .push = undefined }));
+            const pop_e = @backingInt(std.meta.activeTag(Self{ .pop = undefined }));
+            const top_e = @backingInt(std.meta.activeTag(Self{ .top = undefined }));
+            const add_e = @backingInt(std.meta.activeTag(Self{ .add = undefined }));
+            const mul_e = @backingInt(std.meta.activeTag(Self{ .mul = undefined }));
             // Check if it has same order of {Push, Pop, Add, Mul}
-            assert(@intFromEnum(CtorEnum.Push) == push_e);
-            assert(@intFromEnum(CtorEnum.Pop) == pop_e);
-            assert(@intFromEnum(CtorEnum.Top) == top_e);
-            assert(@intFromEnum(CtorEnum.Add) == add_e);
-            assert(@intFromEnum(CtorEnum.Mul) == mul_e);
+            assert(@backingInt(CtorEnum.Push) == push_e);
+            assert(@backingInt(CtorEnum.Pop) == pop_e);
+            assert(@backingInt(CtorEnum.Top) == top_e);
+            assert(@backingInt(CtorEnum.Add) == add_e);
+            assert(@backingInt(CtorEnum.Mul) == mul_e);
             return op_ctor_defs;
         }
 
@@ -279,11 +280,11 @@ fn StackCalcFCtorDefs(comptime cfg: anytype, comptime A: type) type {
 
         const SelfCtor = @This();
         const CtorEnum = std.meta.DeclEnum(SelfCtor);
-        const Push_E: FOpEnumInt = @intFromEnum(CtorEnum.Push);
-        const Pop_E: FOpEnumInt = @intFromEnum(CtorEnum.Pop);
-        const Top_E: FOpEnumInt = @intFromEnum(CtorEnum.Top);
-        const Add_E: FOpEnumInt = @intFromEnum(CtorEnum.Add);
-        const Mul_E: FOpEnumInt = @intFromEnum(CtorEnum.Mul);
+        const Push_E: FOpEnumInt = @backingInt(CtorEnum.Push);
+        const Pop_E: FOpEnumInt = @backingInt(CtorEnum.Pop);
+        const Top_E: FOpEnumInt = @backingInt(CtorEnum.Top);
+        const Add_E: FOpEnumInt = @backingInt(CtorEnum.Add);
+        const Mul_E: FOpEnumInt = @backingInt(CtorEnum.Mul);
 
         const PushLam = extern struct {
             lam_ctx: Int = 0,
@@ -294,7 +295,7 @@ fn StackCalcFCtorDefs(comptime cfg: anytype, comptime A: type) type {
 
             pub fn fpureToFreem(FreeMType: type, fpure: StackCalcF(A)) Error!FreeMType {
                 const ops_array = [_]FOpInfo{
-                    .{ .op_e = Push_E, .op_lam = @bitCast(try build(fpure.push[0])) },
+                    .{ .op_e = Push_E, .op_lam = toAnyOpLam(try build(fpure.push[0])) },
                 };
                 const a = fpure.push[1];
                 return FreeMType.freeM(a, @constCast(&ops_array));
@@ -318,7 +319,7 @@ fn StackCalcFCtorDefs(comptime cfg: anytype, comptime A: type) type {
 
             pub fn fpureToFreem(FreeMType: type, fpure: StackCalcF(A)) Error!FreeMType {
                 const ops_array = [_]FOpInfo{
-                    .{ .op_e = Pop_E, .op_lam = @bitCast(try build()) },
+                    .{ .op_e = Pop_E, .op_lam = toAnyOpLam(try build()) },
                 };
                 const a = fpure.pop;
                 return FreeMType.freeM(a, @constCast(&ops_array));
@@ -393,7 +394,7 @@ fn StackCalcFCtorDefs(comptime cfg: anytype, comptime A: type) type {
 
             pub fn fpureToFreem(FreeMType: type, fpure: StackCalcF(A)) Error!FreeMType {
                 const ops_array = [_]FOpInfo{
-                    .{ .op_e = Add_E, .op_lam = @bitCast(try build()) },
+                    .{ .op_e = Add_E, .op_lam = toAnyOpLam(try build()) },
                 };
                 const a = fpure.add;
                 return FreeMType.freeM(a, @constCast(&ops_array));
@@ -418,7 +419,7 @@ fn StackCalcFCtorDefs(comptime cfg: anytype, comptime A: type) type {
 
             pub fn fpureToFreem(FreeMType: type, fpure: StackCalcF(A)) Error!FreeMType {
                 const ops_array = [_]FOpInfo{
-                    .{ .op_e = Mul_E, .op_lam = @bitCast(try build()) },
+                    .{ .op_e = Mul_E, .op_lam = toAnyOpLam(try build()) },
                 };
                 const a = fpure.mul;
                 return FreeMType.freeM(a, @constCast(&ops_array));
@@ -441,10 +442,10 @@ fn liftPush(comptime cfg: anytype, n: Int) !FreeMonad(cfg, StackCalcF, void) {
     const F = StackCalcF;
 
     const CtorEnum = std.meta.DeclEnum(StackCalcFCtorDefs(cfg, A));
-    const Push: FOpEnumInt = @intFromEnum(CtorEnum.Push);
+    const Push: FOpEnumInt = @backingInt(CtorEnum.Push);
     const buildPush = StackCalcFCtorDefs(cfg, A).Push.build;
     const push_ops = &[_]FOpInfo{
-        .{ .op_e = Push, .op_lam = @bitCast(try buildPush(n)) },
+        .{ .op_e = Push, .op_lam = toAnyOpLam(try buildPush(n)) },
     };
     return FreeMonad(cfg, F, void).freeM({}, @constCast(push_ops));
 }
@@ -454,10 +455,10 @@ fn liftPop(comptime cfg: anytype) !FreeMonad(cfg, StackCalcF, void) {
     const F = StackCalcF;
 
     const CtorEnum = std.meta.DeclEnum(StackCalcFCtorDefs(cfg, A));
-    const Pop: FOpEnumInt = @intFromEnum(CtorEnum.Pop);
+    const Pop: FOpEnumInt = @backingInt(CtorEnum.Pop);
     const buildPop = StackCalcFCtorDefs(cfg, A).Pop.build;
     const pop_ops = &[_]FOpInfo{
-        .{ .op_e = Pop, .op_lam = @bitCast(try buildPop()) },
+        .{ .op_e = Pop, .op_lam = toAnyOpLam(try buildPop()) },
     };
     return FreeMonad(cfg, F, void).freeM({}, @constCast(pop_ops));
 }
@@ -500,7 +501,7 @@ pub fn liftTop(comptime cfg: anytype) !FreeMonad(cfg, StackCalcF, Int) {
     const ExistType = zcats.GetExistentialType(F);
     comptime assert(ExistType == Int);
     const CtorEnum = std.meta.DeclEnum(StackCalcFCtorDefs(cfg, Int));
-    const Top: FOpEnumInt = @intFromEnum(CtorEnum.Top);
+    const Top: FOpEnumInt = @backingInt(CtorEnum.Top);
     const buildTop = StackCalcFCtorDefs(cfg, ExistType).Top.build;
 
     const action_lam = zcats.getEffectIdentityLam(Error, Int);
@@ -515,10 +516,10 @@ fn liftAdd(comptime cfg: anytype) !FreeMonad(cfg, StackCalcF, void) {
     const F = StackCalcF;
 
     const CtorEnum = std.meta.DeclEnum(StackCalcFCtorDefs(cfg, A));
-    const Add: FOpEnumInt = @intFromEnum(CtorEnum.Add);
+    const Add: FOpEnumInt = @backingInt(CtorEnum.Add);
     const buildAdd = StackCalcFCtorDefs(cfg, A).Add.build;
     const add_ops = &[_]FOpInfo{
-        .{ .op_e = Add, .op_lam = @bitCast(try buildAdd()) },
+        .{ .op_e = Add, .op_lam = toAnyOpLam(try buildAdd()) },
     };
     return FreeMonad(cfg, F, void).freeM({}, @constCast(add_ops));
 }
@@ -528,10 +529,10 @@ fn liftMul(comptime cfg: anytype) !FreeMonad(cfg, StackCalcF, void) {
     const F = StackCalcF;
 
     const CtorEnum = std.meta.DeclEnum(StackCalcFCtorDefs(cfg, A));
-    const Mul: FOpEnumInt = @intFromEnum(CtorEnum.Mul);
+    const Mul: FOpEnumInt = @backingInt(CtorEnum.Mul);
     const buildMul = StackCalcFCtorDefs(cfg, A).Mul.build;
     const mul_ops = &[_]FOpInfo{
-        .{ .op_e = Mul, .op_lam = @bitCast(try buildMul()) },
+        .{ .op_e = Mul, .op_lam = toAnyOpLam(try buildMul()) },
     };
     return FreeMonad(cfg, F, void).freeM({}, @constCast(mul_ops));
 }
@@ -728,7 +729,7 @@ pub const StackCalcFShowNatImpl = struct {
     }
 };
 
-var allocator_instance = std.heap.DebugAllocator(.{}){};
+var allocator_instance: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
 const g_allocator = allocator_instance.allocator();
 const StateS = *ArrayList(Int);
 

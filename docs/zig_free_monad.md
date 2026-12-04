@@ -332,7 +332,7 @@ Maybe函子有两个值构造子Nothing和Just，因此也要有两个对应的�
 ```c
 const lam = opinfo.op_lam;
 const a = low_a;
-const ctor_e = @as(CtorEnum, @enumFromInt(opinfo.op_e));
+const ctor_e = @as(CtorEnum, @fromBackingInt(opinfo.op_e));
 const fa = switch (ctor_e) {
     .Nothing => NothingLam.call(@bitCast(lam)),
     .Just => JustLam.call(@bitCast(lam), a)

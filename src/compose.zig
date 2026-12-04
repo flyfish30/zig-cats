@@ -346,9 +346,11 @@ fn array3ToSlices(
     var slices: []?[Len]T = try allocator.alloc(?[Len]T, array3.items.len);
     for (array3.items, 0..) |item, i| {
         if (item) |arr| {
+            var inner: [Len]T = undefined;
             for (arr.items, 0..) |a, j| {
-                slices[i].?[j] = a;
+                inner[j] = a;
             }
+            slices[i] = inner;
         } else {
             slices[i] = null;
         }

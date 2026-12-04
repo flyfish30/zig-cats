@@ -39,10 +39,10 @@ pub fn ProductFG(comptime F: TCtor, comptime G: TCtor) TCtor {
 pub fn getProductTypeTuple(comptime P: type) struct { type, type } {
     const info = @typeInfo(P);
     comptime assert(info == .@"struct" and info.@"struct".is_tuple == true);
-    comptime assert(info.@"struct".fields.len == 2);
+    comptime assert(info.@"struct".field_types.len == 2);
 
-    const l_type = info.@"struct".fields[0].type;
-    const r_type = info.@"struct".fields[1].type;
+    const l_type = info.@"struct".field_types[0];
+    const r_type = info.@"struct".field_types[1];
     return .{ l_type, r_type };
 }
 

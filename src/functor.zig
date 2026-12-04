@@ -254,13 +254,16 @@ pub fn MaybeToArrayNatImpl(comptime len: usize) type {
         pub fn trans(self: Self, comptime A: type, fa: F(A)) G(A) {
             _ = self;
             if (fa) |a| {
-                return [1]A{a} ** len;
+                const mapped: G(A) = @splat(a);
+                return mapped;
             } else {
                 const info_a = @typeInfo(A);
                 if (info_a == .@"fn") {
-                    return [1]A{getDefaultFn(A)} ** len;
+                    const mapped: G(A) = @splat(getDefaultFn(A));
+                    return mapped;
                 } else if (info_a == .pointer and @typeInfo(std.meta.Child(A)) == .@"fn") {
-                    return [1]A{getDefaultFn(std.meta.Child(A))} ** len;
+                    const mapped: G(A) = @splat(getDefaultFn(std.meta.Child(A)));
+                    return mapped;
                 }
                 return std.mem.zeroes([len]A);
             }
